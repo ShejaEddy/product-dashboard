@@ -10,4 +10,4 @@ Standup tickets are included only after an explicit owner selection. Suggestions
 
 SQLite uses WAL, a ten-second busy timeout and IMMEDIATE transactions. Readers can continue while the writer is reserved; competing writers wait. Keep transactions short. Rollback restores matching prior source and restarts the worker, preserving newer data and private files. No migration accompanies this selection correction.
 
-Interface handoff: the retained add button still mentions matching suggestions. Its backend adds selected tickets only. Relabel it “Add selected tickets” and make the current-date hide/restore controls easy to find in a separate frontend change.
+The add button reads “Add selected tickets” in English and German. On today’s Kigali meeting, Hide for today appears directly in each ticket action row. Hidden tickets are shown above the discussion list with a visible Return to today action. Dated meeting history does not show today-only hide actions. Deploy the matching views and language catalogs and reload the dashboard; rollback restores those files without changing saved topics or hidden preferences.
