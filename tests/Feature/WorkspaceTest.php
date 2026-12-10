@@ -857,6 +857,8 @@ class WorkspaceTest extends TestCase
         $selected->update(['status' => 'IT verification', 'assignee' => $developer, 'activities' => [['field' => ['name' => 'Status'], 'timestamp' => now()->getTimestampMs(), 'added' => [['name' => 'IT verification']]]]]);
         $suggestion->update(['status' => 'Confirmed', 'assignee' => $developer]);
         $this->assertFalse(Ticket::whereKey($selected->id)->standup()->exists());
+        $this->assertStringNotContainsString('more than 5 working days', $selected->standupHint()['attention']);
+        $this->assertStringNotContainsString('more than 5 working days', $selected->standupHint()['why']);
         $this->assertTrue(Ticket::whereKey($suggestion->id)->standup()->exists());
         $explicit = Livewire::test(Desk::class, ['queue' => 'standup'])
             ->set('standupDay', now()->subDay()->toDateString())->call('openStandup')

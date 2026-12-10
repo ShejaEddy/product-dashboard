@@ -320,7 +320,7 @@ class Ticket extends Model
             $this->priority_review => 'Priority was flagged for review.',
             in_array($this->priority, ['Critical', 'Show-stopper'], true) => 'Urgent issue. Agree the next developer step and target date.',
             $overdueVerification => __('In IT verification for :days working days, longer than the expected two weeks.', ['days' => $verificationDays]),
-            $this->status === 'IT verification' => 'Internal verification has taken more than 5 working days.',
+            $this->status === 'IT verification' && $verificationDays > 5 => 'Internal verification has taken more than 5 working days.',
             (bool) $last => trans_choice('No reply for :count day. Last reply by :name.|No reply for :count days. Last reply by :name.', $days = (int) floor((now()->getTimestampMs() - $last['created']) / 86400000), ['count' => $days, 'name' => $last['author']['fullName'] ?? $last['author']['login'] ?? __('Unknown author')]),
             $statusChanged > 0 => __('No replies since it moved to :status on :date.', ['status' => __($this->status), 'date' => Carbon::createFromTimestampMs($statusChanged)->timezone('Africa/Kigali')->translatedFormat('d M')]),
             default => 'No replies yet. Agree the first concrete step.',
@@ -347,7 +347,7 @@ class Ticket extends Model
             $this->priority_review => 'The priority was flagged for review. Compare the actual impact before deciding whether it should change.',
             in_array($this->priority, ['Critical', 'Show-stopper'], true) => 'This ticket has Critical or Show-stopper priority. Confirm the impact, owner and next step.',
             $overdueVerification => 'Internal testing should finish within two weeks. Agree what blocks it, who will finish the checks, and when.',
-            $this->status === 'IT verification' => 'Internal testing has stayed open for more than 5 working days. Agree what blocks it, who will finish the checks, and when.',
+            $this->status === 'IT verification' && $verificationDays > 5 => 'Internal testing has stayed open for more than 5 working days. Agree what blocks it, who will finish the checks, and when.',
             $kind === 'examination' => 'A developer decision is still needed. Use the existing examples to decide whether work can start or whether the request is no longer needed.',
             default => 'Agree the next step, owner and date. Check progress before treating a quiet ticket as blocked.',
         };
