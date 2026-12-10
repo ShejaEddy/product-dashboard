@@ -244,7 +244,7 @@ class WorkspaceTest extends TestCase
             $this->assertSame('assignee_replied', $exception->reasonCode);
         }
         foreach ($tickets as $number => $standupTicket) {
-            $standupTicket->update(['status' => $number % 2 ? 'Confirmed' : 'IT verification', 'activities' => [['field' => ['name' => 'Status'], 'timestamp' => now()->subWeekdays(6)->getTimestampMs(), 'added' => [['name' => 'IT verification']]]]]);
+            $standupTicket->update(['status' => $number % 2 ? 'Confirmed' : 'IT verification', 'activities' => [['field' => ['name' => 'Status'], 'timestamp' => now()->subWeekdays(6)->getTimestampMs(), 'removed' => [['name' => 'IT verification']], 'added' => [['name' => $number % 2 ? 'Confirmed' : 'IT verification']]]]]);
         }
         $desk = Livewire::test(Desk::class, ['section' => 'tickets'])->set('includeReminded', true)->set('filters', ['lastReplyRole' => ['include' => ['reporter']]])->assertViewHas('queueTickets', fn ($rows) => $rows->total() === 1)
             ->set('filters', ['lastReplyAuthor' => ['include' => ['1-2']]])->assertViewHas('queueTickets', fn ($rows) => $rows->total() === 8)
@@ -359,11 +359,11 @@ class WorkspaceTest extends TestCase
         $this->travelTo($clock);
         foreach ([1, 2, 10] as $number) {
             $candidate = $tickets[$number];
-            $original = $candidate->only(['tags', 'status', 'comments', 'source_created_at', 'source_updated_at']);
+            $original = $candidate->only(['tags', 'status', 'activities', 'comments', 'source_created_at', 'source_updated_at']);
             if ($number === 10) {
                 $candidate->update(['tags' => [], 'status' => 'Being handled']);
             } elseif ($number === 2) {
-                $candidate->update(['status' => 'Confirmed']);
+                $candidate->update(['status' => 'Confirmed', 'activities' => $tickets[1]->activities]);
             }
             foreach ([$developer, $candidate->reporter, ['id' => 'colleague', 'fullName' => 'Another colleague']] as $author) {
                 $candidate->update(['comments' => [['id' => 'recent', 'text' => 'An update has been provided.', 'created' => now()->subDay()->getTimestampMs(), 'author' => $author]]]);
@@ -388,8 +388,8 @@ class WorkspaceTest extends TestCase
         foreach ([
             ['Waiting for review', $discussion->reporter, 'The error is still there after reimport.', 'feedback'],
             ['Waiting for review', ['id' => 'other-account', 'fullName' => 'Another colleague'], 'What exactly am I supposed to review here?', 'clarify'],
-            ['Confirmed', $developer, '[Automatic Message] Changes were requested in the PR review.', 'changes'],
-            ['IT verification', $developer, '[Automatic Message] The PR review requests changes.', 'changes'],
+            ['Confirmed', $developer, "[Automatic Message] Changes were requested in the PR review.\n\nRequested changes:\n\n> **1. Missing attachment check**", 'changes'],
+            ['IT verification', $developer, "[Automatic Message] The PR review requests changes.\n\nRequested changes:\n\n> **1. Missing attachment check**", 'changes'],
             ['Confirmed', $developer, str_repeat('Background context. ', 20).'Following our call, we agreed to simplify the scope.', 'scope'],
             ['Examination_02', $developer, 'Following our call, we agreed to simplify the scope.', 'scope'],
         ] as [$status, $author, $text, $signal]) {
@@ -468,7 +468,7 @@ class WorkspaceTest extends TestCase
         $discussion->update(['comments' => [$accepted, $release]]);
         $this->assertTrue(Ticket::whereKey($discussion->id)->closureCandidates()->exists());
         $this->assertFalse(Ticket::whereKey($discussion->id)->standup()->exists());
-        $discussion->update(['comments' => [$accepted, array_replace($release, ['text' => '[Automatic Message] Changes were requested in the PR review.'])]]);
+        $discussion->update(['comments' => [$accepted, array_replace($release, ['text' => "[Automatic Message] Changes were requested in the PR review.\n\nRequested changes:\n\n> **1. Missing attachment check**"])]]);
         $this->assertFalse(Ticket::whereKey($discussion->id)->closureCandidates()->exists());
         $this->assertFalse(Ticket::whereKey($discussion->id)->standup()->exists(), 'A new PR request prevents a closure shortcut but does not change reporter ownership.');
         $discussion->update(['resolved' => true]);
@@ -510,9 +510,12 @@ class WorkspaceTest extends TestCase
             $attributes['version'] = YouTrack::version($payload);
             $extra[] = $attributes;
         }
+        $review = $tickets[2]->comments;
+        $review[0]['text'] = '[Requested changes](https://example.test/'.str_repeat('segment/', 40).') include the attachment check.';
+        $extra[array_key_last($extra)]['comments'] = json_encode($review);
         Ticket::insert($extra);
         $grouped = Livewire::test(Desk::class, ['section' => 'dashboard'])->set('includeReminded', true)->set('queue', 'standup')->set('standupTagIds', []);
-        $grouped->assertViewHas('queueTickets', function ($rows) {
+        $grouped->assertSee('Requested changes include the attachment check.')->assertViewHas('queueTickets', function ($rows) {
             $this->assertInstanceOf(Collection::class, $rows);
             $this->assertTrue($rows->contains('identifier', 'REQ-31'));
             $this->assertGreaterThan(8, $rows->groupBy(fn ($ticket) => $ticket->assignee['id'] ?? 'unassigned')->map->count()->max());
@@ -739,6 +742,8 @@ class WorkspaceTest extends TestCase
         DB::table('standup_items')->where('id', $completedTopic->id)->update(['outcome' => 'done', 'source' => json_encode(['version' => $closed->version])]);
         $this->assertFalse(Ticket::whereKey($closed->id)->standup()->exists(), 'Completing a discussion suppresses the same source version.');
         $closed->update(['version' => str_repeat('n', 64)]);
+        $this->assertFalse(Ticket::whereKey($closed->id)->standup()->exists(), 'A new version of a quiet backlog ticket needs a concrete reason for discussion.');
+        $closed->update(['comments' => [['created' => now()->getTimestampMs(), 'author' => $developer, 'text' => 'I am blocked on the export contract.']]]);
         $this->assertTrue(Ticket::whereKey($closed->id)->standup()->exists(), 'A changed source can need a new discussion.');
         app(Standups::class)->prepare($currentDay, [$closed], [$closed->id]);
         $this->assertTrue(app(Standups::class)->data($currentDay)['items']->contains('ticket_id', $closed->id), 'Explicit refresh must reactivate changed completed work on the same day.');
@@ -867,6 +872,8 @@ class WorkspaceTest extends TestCase
         $suggestion = $this->ticket($this->issue(38));
         $selected->update(['status' => 'IT verification', 'assignee' => $developer, 'reporter' => ['id' => 'card-reporter', 'fullName' => 'Meeting Reporter'], 'source_updated_at' => now()->subHours(2), 'synced_at' => now()->subMinutes(5), 'activities' => [['field' => ['name' => 'Status'], 'timestamp' => now()->getTimestampMs(), 'added' => [['name' => 'IT verification']]]]]);
         $suggestion->update(['status' => 'Confirmed', 'assignee' => $developer]);
+        $this->assertFalse(Ticket::whereKey($suggestion->id)->standup()->exists());
+        $suggestion->update(['comments' => [['created' => now()->getTimestampMs(), 'author' => $developer, 'text' => 'I am moving this ticket to Waiting for review.']]]);
         $this->assertFalse(Ticket::whereKey($selected->id)->standup()->exists());
         $this->assertStringNotContainsString('more than 5 working days', $selected->standupHint()['attention']);
         $this->assertStringNotContainsString('more than 5 working days', $selected->standupHint()['why']);
@@ -902,7 +909,7 @@ class WorkspaceTest extends TestCase
         $savedQuestion = DB::table('standup_items')->where('ticket_id', $selected->id)->value('question');
         $savedRows = DB::table('standup_items')->where('ticket_id', $selected->id)->count();
         $failedCheck = QaReport::create(['ticket_id' => $selected->id, 'mode' => 'acceptance', 'verdict' => 'Local Fail', 'report' => ['source_version' => $selected->version]]);
-        foreach (['[Automatic Message] Changes were requested in the PR review.', 'The error is still there.', 'What exactly am I supposed to review here?', '[Automatic Message] The code for this ticket is now in staging:'] as $text) {
+        foreach (["[Automatic Message] Changes were requested in the PR review.\n\nRequested changes:\n\n> **1. Missing attachment check**", 'The error is still there.', 'What exactly am I supposed to review here?', '[Automatic Message] The code for this ticket is now in staging:'] as $text) {
             $selected->update(['status' => 'Waiting for review', 'priority' => 'Show-stopper', 'priority_review' => true, 'comments' => [['id' => 'reporter-phase', 'created' => now()->getTimestampMs(), 'text' => $text, 'author' => $selected->reporter]]]);
             $this->assertFalse(Ticket::whereKey($selected->id)->standup()->exists(), 'Neither urgency, a failed finding nor PR/reporter messages override reporter ownership.');
             $this->assertFalse(app(Standups::class)->data($currentDay)['items']->contains('ticket_id', $selected->id));
@@ -932,10 +939,21 @@ class WorkspaceTest extends TestCase
             $this->assertNull($projected->standupHint()['signal']);
             $this->assertFalse(Ticket::whereKey($selected->id)->standup()->exists(), 'Quoted history and routine release/staging notices do not reopen discussion signals.');
         }
-        $selected->update(['comments' => [['id' => 'fresh-pr-review', 'created' => now()->getTimestampMs(), 'text' => '[Automatic Message] Changes were requested in the PR review.', 'author' => $developer]]]);
+        $selected->update(['comments' => [['id' => 'fresh-pr-review', 'created' => now()->getTimestampMs(), 'text' => "[Automatic Message] Changes were requested in the PR review.\n\nRequested changes:\n\n> **1. Missing attachment check**", 'author' => $developer]]]);
         $this->assertFalse(Ticket::whereKey($selected->id)->standup()->exists(), 'A fresh automated PR review belongs to normal development until the quiet interval elapses.');
         $selected->update(['comments' => [array_replace($selected->comments[0], ['created' => now()->subDays(4)->getTimestampMs()])]]);
+        $statusHistory = $selected->activities;
+        $selected->update(['activities' => [['field' => ['name' => 'Status'], 'timestamp' => now()->getTimestampMs(), 'removed' => [['name' => 'Confirmed']], 'added' => [['name' => 'IT verification']]]], 'status' => 'IT verification']);
+        $this->assertFalse(Ticket::whereKey($selected->id)->standup()->exists(), 'Moving into verification supersedes the earlier substantive PR review.');
+        $selected->update(['activities' => null, 'source_updated_at' => now()]);
+        $this->assertFalse(Ticket::whereKey($selected->id)->standup()->exists(), 'A partial refresh cannot revive an earlier review while the new history is loading.');
+        $selected->update(['status' => 'Confirmed', 'activities' => $statusHistory]);
+        $this->assertSame('Missing attachment check', $selected->fresh()->standupHint()['review_point']);
         $this->assertTrue(Ticket::whereKey($selected->id)->standup()->exists(), 'Unanswered review work can become a developer scheduling question after the quiet interval.');
+        foreach (['[Automatic Message] Changes were requested in the PR review.', '[Automatic Message] The code for this ticket is now in staging:'] as $notice) {
+            $selected->update(['comments' => [array_replace($selected->comments[0], ['text' => $notice])]]);
+            $this->assertFalse(Ticket::whereKey($selected->id)->standup()->exists(), 'A stale automated notification alone cannot become a new developer dependency.');
+        }
         $selected->update(['status' => 'Being handled', 'comments' => [['id' => 'current-failure', 'created' => now()->getTimestampMs(), 'text' => 'The search does not work. I can show you the example.', 'author' => $selected->reporter]]]);
         $this->assertTrue(Ticket::whereKey($selected->id)->standup()->exists(), 'A current reporter failure during developer-owned work supports a concrete developer question.');
         $this->assertSame('feedback', $selected->fresh()->standupHint()['signal']);

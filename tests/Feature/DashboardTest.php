@@ -458,7 +458,7 @@ class DashboardTest extends TestCase
                 $this->assertSame($status === 'Waiting for review', Ticket::whereKey($record->id)->queue('reporter')->exists());
                 $this->assertSame($status === 'IT verification', Ticket::whereKey($record->id)->queue('qa')->exists());
                 $this->assertSame(in_array($status, ['Confirmed', 'Being handled']), Ticket::whereKey($record->id)->queue('development')->exists());
-                $this->assertSame(! in_array($status, ['Waiting for review', 'IT verification']), Ticket::whereKey($record->id)->standup()->exists());
+                $this->assertSame($status === 'Being handled', Ticket::whereKey($record->id)->standup()->exists());
                 if ($status === 'IT verification') {
                     $record->update(['activities' => [['field' => ['name' => 'Status'], 'timestamp' => now()->subWeekdays(6)->getTimestampMs(), 'added' => [['name' => 'IT verification']]]]]);
                     $this->assertTrue(Ticket::whereKey($record->id)->standup()->exists());

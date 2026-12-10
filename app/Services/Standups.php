@@ -119,14 +119,14 @@ class Standups
             ->select(['i.*', 't.identifier', 't.summary as current_summary', 't.version as current_version', 't.status as current_status', 't.priority as current_priority', 't.comments as current_comments', 't.assignee as current_assignee', 't.reporter as current_reporter', 't.source_updated_at as current_updated_at', 't.synced_at as current_synced_at'])->selectRaw(Ticket::standupSignalSql('t').' as current_signal')->orderByRaw("CASE i.outcome WHEN 'done' THEN 1 ELSE 0 END")->orderBy('i.owner')->orderBy('i.id')->get() : collect();
         $today = now()->timezone('Africa/Kigali')->toDateString();
         $hidden = $day === $today ? collect(Workspace::preference('standup_deferred', []))->filter(fn ($row) => ($row['until'] ?? '') > $today)->keys()->all() : [];
-        $eligibleTickets = Ticket::whereIn('id', $items->pluck('ticket_id')->filter())->standupOwned()->select(['id', 'status', 'priority', 'assignee', 'version', 'priority_review', 'activities'])
+        $eligibleTickets = Ticket::whereIn('id', $items->pluck('ticket_id')->filter())->standupOwned()->select(['id', 'status', 'priority', 'assignee', 'version', 'priority_review', 'activities', 'source_updated_at'])
             ->with(['latestFinding' => fn ($query) => $query->select('qa_reports.id', 'qa_reports.ticket_id', 'qa_reports.verdict')->selectRaw("json_object('source_version', json_extract(qa_reports.report, '$.source_version')) as report")])->get()->keyBy('id');
         $items = $items->reject(fn ($item) => $item->ticket_id && (! $eligibleTickets->has($item->ticket_id) || ($day >= $today && ! $item->discussed_at && ! (json_decode($item->source ?: '{}', true)['explicit'] ?? false))))->values();
         $items = $items->reject(fn ($item) => $item->outcome === 'done' || ($item->ticket_id && in_array($item->ticket_id, $hidden)))->values();
         $reminders = PersonalReminder::whereIn('origin_key', $items->map(fn ($item) => 'standup-topic:'.$item->topic_key)->all())->get(['id', 'origin_key', 'status', 'due_at'])->keyBy('origin_key');
         foreach ($items as $item) {
             $item->unassigned = $item->ticket_id && empty(json_decode($item->current_assignee ?: '{}', true)['id']);
-            $item->last_reply = collect(json_decode($item->current_comments ?: '[]', true))->reject(fn ($comment) => $comment['deleted'] ?? false)->sortByDesc('created')->first();
+            $item->last_reply = collect(json_decode($item->current_comments ?: '[]', true))->reject(fn ($comment) => $comment['deleted'] ?? false)->sortBy([['created', 'desc'], ['id', 'desc']])->first();
             $item->reminder = $reminders->get('standup-topic:'.$item->topic_key);
             $item->overdue = $item->outcome !== 'done' && $item->due_at && $item->due_at < $today;
             $discussedAt = isset($history[$item->topic_key]) ? Carbon::parse($history[$item->topic_key]->last_discussed_at)->getTimestampMs() : null;

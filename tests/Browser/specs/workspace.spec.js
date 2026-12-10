@@ -750,7 +750,7 @@ test('filtered bulk reminder rows copy, retain unsent state and record manual se
     await page.getByRole('button',{name:'Save manual proposals',exact:true}).click();
     await expect(page.getByRole('status').filter({hasText:'2 manual proposals prepared.'})).toBeVisible();
 
-    execFileSync('php',['-r',String.raw`require "tests/Browser/bootstrap.php"; foreach([1=>'Confirmed',2=>'IT verification',3=>'Confirmed'] as $id=>$status) { $ticket=App\Models\Ticket::findOrFail($id); $payload=$ticket->payload; $payload['customFields'][0]['value']=['id'=>$status,'name'=>$status]; $ticket->update(['status'=>$status,'activities'=>[['field'=>['name'=>'Status'],'timestamp'=>now()->subWeekdays(6)->getTimestampMs(),'added'=>[['name'=>$status]]]],'payload'=>$payload,'version'=>App\Services\YouTrack::version($payload)]); }`],{stdio:'pipe'});
+    execFileSync('php',['-r',String.raw`require "tests/Browser/bootstrap.php"; foreach([1=>'Confirmed',2=>'IT verification',3=>'Confirmed'] as $id=>$status) { $ticket=App\Models\Ticket::findOrFail($id); $payload=$ticket->payload; $payload['customFields'][0]['value']=['id'=>$status,'name'=>$status]; $ticket->update(['status'=>$status,'activities'=>[['field'=>['name'=>'Status'],'timestamp'=>now()->subWeekdays(6)->getTimestampMs(),'removed'=>[['name'=>'IT verification']],'added'=>[['name'=>$status]]]],'payload'=>$payload,'version'=>App\Services\YouTrack::version($payload)]); }`],{stdio:'pipe'});
     await page.goto('/dashboard');
     await page.getByRole('button',{name:'Daily dev stand-up',exact:true}).click();
     await expect(page.locator('.standup-ticket')).toHaveCount(3);
@@ -912,10 +912,9 @@ test('filtered bulk reminder rows copy, retain unsent state and record manual se
     await page.keyboard.press('Enter');
     await expect(completeGroup).toHaveAttribute('open','');
     const groupedTicket=completeGroup.locator('.standup-ticket').filter({hasText:/REQ-E2E-12\b/});
-    expect((await groupedTicket.boundingBox()).height,'Meeting suggestion should be compact on desktop').toBeLessThan(230);
-    await expect(groupedTicket.locator('.standup-last-reply')).not.toHaveAttribute('open');
-    await groupedTicket.locator('.standup-last-reply>summary').click();
-    await expect(groupedTicket.locator('.markdown')).toContainText('Please review the completed result.');
+    expect((await groupedTicket.boundingBox()).height,'The discussion card should fit within a desktop viewport').toBeLessThan(600);
+    await expect(groupedTicket.locator('.discussion-excerpt')).toBeVisible();
+    await expect(groupedTicket.locator('.discussion-excerpt')).toContainText('Please review the completed result.');
     await groupedTicket.getByRole('button',{name:'Read conversation',exact:false}).click();
     await expect(page.locator('dialog.ticket-drawer')).toBeVisible();
     await page.locator('dialog.ticket-drawer').getByRole('button',{name:'Close ticket',exact:true}).click();
@@ -1324,8 +1323,7 @@ test('filtered bulk reminder rows copy, retain unsent state and record manual se
     await expect(mismatchRow).toContainText('Possible status mismatch');
     await expect(mismatchRow).toContainText('Current status: IT verification. The latest reply says it is moving to Waiting for review.');
     await expect(mismatchRow).toContainText('Agree the actual next step and its owner');
-    await mismatchRow.locator('.standup-last-reply>summary').click();
-    await expect(mismatchRow.locator('.standup-last-reply')).toContainText('since the changes still need work');
+    await expect(mismatchRow.locator('.discussion-excerpt')).toContainText('since the changes still need work');
     await expect(page.locator('#select-standupextraticketids option').filter({hasText:'REQ-AGE-2'})).toHaveCount(0);
     await page.getByRole('button',{name:'Refresh discussion list',exact:true}).click();
     await expect(page.locator('.meeting-developer').last()).toContainText('Owner needed');
@@ -1917,4 +1915,68 @@ test('ticket workspace orders and searches conversation, keeps attachments in co
         }
     }
     expect(nativeDialogs).toEqual([]);
+});
+
+test('standup review cards support explicit selection on desktop and mobile', async ({ page }, testInfo) => {
+    test.setTimeout(150000);
+    execFileSync('php', ['-r', String.raw`require 'tests/Browser/bootstrap.php';
+        foreach ([4, 7] as $id) {
+            $ticket = App\Models\Ticket::findOrFail($id);
+            $ticket->update(['status'=>'Confirmed','summary'=>'Quote request attachments','assignee'=>['id'=>'1-3','fullName'=>'Example Developer'],'priority'=>'Normal','activities'=>[],'comments'=>[['id'=>'review','created'=>now()->subDays(5)->getTimestampMs(),'author'=>['id'=>'reviewer','fullName'=>'Example Reviewer'],'text'=>"[Automatic Message]\nChanges were requested in the [review](https://example.test/review) of [example/Quotes #12 — Request attachments](https://example.test/pr/12).\n\nRequested changes:\n\n> **1. Missing attachment check**\n> The saved request has fewer files than expected."]]]);
+        }`]);
+    await page.goto('/dashboard?queue=standup&includeReminded=1');
+    const card = page.locator('.standup-ticket').filter({hasText:'REQ-E2E-4'});
+    const saved = page.locator('.meeting-topic').filter({hasText:'REQ-E2E-4'});
+    const candidates = page.locator('.standup-candidates');
+    if (!await candidates.evaluate(el => el.open)) await candidates.locator(':scope > summary').click();
+
+    for (const width of [1440, 390, 320]) {
+        await page.setViewportSize({width, height:950});
+        await expect(card.getByRole('button', {name:'Hide for today'})).toBeVisible();
+        await expect(card.locator('.standup-question')).toContainText('Missing attachment check');
+        await expect(card.locator('.discussion-byline')).toContainText('Quotes #12');
+        await expect(card.locator('.discussion-evidence')).not.toContainText('](https:');
+        await expect(card.locator('.discussion-eyebrow')).toContainText('Confirmed');
+        expect(await card.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+        await card.locator('.standup-more-actions>summary').click();
+        await expect(card.getByRole('link', {name:/Open in YouTrack/})).toBeVisible();
+        const menu = await card.locator('.discussion-menu').boundingBox();
+        expect(menu.x).toBeGreaterThanOrEqual(0);
+        expect(menu.x + menu.width).toBeLessThanOrEqual(width);
+        await card.locator('.standup-more-actions>summary').click();
+        await expect(card.getByRole('link', {name:/Open in YouTrack/})).toBeHidden();
+        await card.screenshot({path:testInfo.outputPath('suggested-'+width+'.png')});
+    }
+
+    await card.getByRole('button', {name:'Add to meeting'}).click();
+    await expect(saved).toBeVisible();
+    await expect(page.locator('.meeting-topic').filter({hasText:'REQ-E2E-7'})).toHaveCount(0);
+    await expect(card).toHaveCount(0);
+    for (const width of [390, 1440]) {
+        await page.setViewportSize({width, height:950});
+        await expect(saved.getByRole('button', {name:'Record a decision'})).toBeVisible();
+        await expect(saved.locator('.standup-question')).toContainText('Missing attachment check');
+        expect(await saved.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
+        await saved.screenshot({path:testInfo.outputPath('meeting-'+width+'.png')});
+    }
+    await saved.getByRole('button', {name:'Record a decision'}).click();
+    await expect(page.locator('.meeting-editor')).toBeVisible();
+    const editor = page.locator('.meeting-editor');
+    await editor.getByRole('textbox', {name:'Decision & next step',exact:true}).fill('Verify that every submitted file is received.');
+    await choose(page, 'Meeting outcome', 'Blocked');
+    await editor.getByRole('button', {name:'Record discussion',exact:true}).click();
+    await expect(saved.locator('.meeting-decision')).toContainText('Verify that every submitted file is received.');
+    await saved.getByRole('button', {name:'Hide for today'}).click();
+    await expect(saved).toHaveCount(0);
+    await page.getByRole('button', {name:'Return to today'}).first().click();
+    await expect(saved).toBeVisible();
+    await saved.getByRole('button', {name:'Read conversation'}).click();
+    const reader = page.locator('dialog.ticket-drawer');
+    await expect(reader).toBeVisible();
+    await reader.getByRole('button', {name:'Close ticket',exact:true}).click();
+    await page.locator('.language-switcher .ts-control').click();
+    await page.locator('.language-switcher .option[data-value="de"]').click();
+    await page.setViewportSize({width:390, height:844});
+    await expect(saved.locator('.discussion-hide')).toContainText('Für heute ausblenden');
+    expect(await saved.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true);
 });

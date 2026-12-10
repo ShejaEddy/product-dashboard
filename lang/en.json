@@ -2762,5 +2762,20 @@
     "Longer than expected": "Longer than expected",
     "In IT verification for two weeks of working days or more, longer than expected.": "In IT verification for two weeks of working days or more, longer than expected.",
     "IT verification longer than two weeks": "IT verification longer than two weeks",
-    "IT verification appears only after two weeks of working days in that status.": "IT verification appears only after two weeks of working days in that status."
+    "IT verification appears only after two weeks of working days in that status.": "IT verification appears only after two weeks of working days in that status.",
+    "Add to meeting": "Add to meeting",
+    "Add follow-up": "Add follow-up",
+    "Standup question": "Standup question",
+    "PR review": "PR review",
+    "Automated update": "Automated update",
+    "Automated update via": "Automated update via",
+    "Changes requested": "Changes requested",
+    "What remains to address “:issue”, and who owns the next step?": "What remains to address “:issue”, and who owns the next step?",
+    "This ticket returned to development after review or completion.": "This ticket returned to development after review or completion.",
+    "What still needs changing after review, and who is picking it up?": "What still needs changing after review, and who is picking it up?",
+    "The developer reported a blocker.": "The developer reported a blocker.",
+    "What is blocking this work, and who can unblock the next step?": "What is blocking this work, and who can unblock the next step?",
+    "The assigned developer explicitly said work cannot continue. Agree the dependency and the person who can resolve it.": "The assigned developer explicitly said work cannot continue. Agree the dependency and the person who can resolve it.",
+    "Suggestions need a developer decision. Look for an unanswered blocker, a conflicting handoff, a failed check, or work returned from review. Routine backlog and reporter testing stay in their own queues. Add a ticket when you want to discuss it.": "Suggestions need a developer decision. Look for an unanswered blocker, a conflicting handoff, a failed check, or work returned from review. Routine backlog and reporter testing stay in their own queues. Add a ticket when you want to discuss it.",
+    "Include triage with a recorded developer next step": "Include triage with a recorded developer next step"
 }

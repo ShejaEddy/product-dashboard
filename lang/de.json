@@ -2762,5 +2762,20 @@
     "Longer than expected": "Länger als erwartet",
     "In IT verification for two weeks of working days or more, longer than expected.": "Seit zwei Wochen Arbeitstagen oder länger in IT verification, länger als erwartet.",
     "IT verification longer than two weeks": "IT verification länger als zwei Wochen",
-    "IT verification appears only after two weeks of working days in that status.": "IT verification erscheint erst nach zwei Wochen Arbeitstagen in diesem Status."
+    "IT verification appears only after two weeks of working days in that status.": "IT verification erscheint erst nach zwei Wochen Arbeitstagen in diesem Status.",
+    "Add to meeting": "Zum Meeting hinzufügen",
+    "Add follow-up": "Nachverfolgung hinzufügen",
+    "Standup question": "Frage fürs Stand-up",
+    "PR review": "PR-Review",
+    "Automated update": "Automatische Meldung",
+    "Automated update via": "Automatische Meldung über",
+    "Changes requested": "Änderungen angefordert",
+    "What remains to address “:issue”, and who owns the next step?": "Was ist bei „:issue“ noch zu erledigen und wer übernimmt den nächsten Schritt?",
+    "This ticket returned to development after review or completion.": "Dieses Ticket ging nach der Prüfung oder dem Abschluss zurück in die Entwicklung.",
+    "What still needs changing after review, and who is picking it up?": "Was muss nach der Prüfung noch geändert werden und wer übernimmt das?",
+    "The developer reported a blocker.": "Der Entwickler hat ein Hindernis gemeldet.",
+    "What is blocking this work, and who can unblock the next step?": "Was blockiert diese Arbeit und wer kann den nächsten Schritt ermöglichen?",
+    "The assigned developer explicitly said work cannot continue. Agree the dependency and the person who can resolve it.": "Der zuständige Entwickler meldet, dass die Arbeit nicht fortgesetzt werden kann. Klärt die Abhängigkeit und wer sie auflösen kann.",
+    "Suggestions need a developer decision. Look for an unanswered blocker, a conflicting handoff, a failed check, or work returned from review. Routine backlog and reporter testing stay in their own queues. Add a ticket when you want to discuss it.": "Vorschläge brauchen eine Entscheidung der Entwicklung. Achtet auf offene Blockaden, widersprüchliche Übergaben, fehlgeschlagene Prüfungen oder zur Überarbeitung zurückgegebene Tickets. Backlog und Rückmeldungen der Meldenden haben eigene Listen. Fügt ein Ticket hinzu, wenn ihr es besprechen möchtet.",
+    "Include triage with a recorded developer next step": "Klärungsfälle mit dokumentiertem nächsten Schritt für die Entwicklung einbeziehen"
 }

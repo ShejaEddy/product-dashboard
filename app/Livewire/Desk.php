@@ -1223,15 +1223,17 @@ class Desk extends Component
         $this->dispatch('desk-loaded', models: ['standupAgenda']);
     }
 
-    public function prepareStandup(): void
+    public function prepareStandup(?int $ticketId = null): void
     {
         $this->validate(['standupDay' => 'required|date_format:Y-m-d']);
-        $this->validate(['standupExtraTicketIds' => 'array|max:100', 'standupExtraTicketIds.*' => 'integer|distinct|exists:tickets,id']);
-        $tickets = Ticket::whereIn('id', $this->standupExtraTicketIds)->standupOwned()->get()
+        if ($ticketId === null) {
+            $this->validate(['standupExtraTicketIds' => 'array|max:100', 'standupExtraTicketIds.*' => 'integer|distinct|exists:tickets,id']);
+        }
+        $tickets = Ticket::whereIn('id', $ticketId === null ? $this->standupExtraTicketIds : [$ticketId])->standupOwned()->get()
             ->filter(fn ($ticket) => ((empty($ticket->assignee['id']) || Standups::developerName($ticket->assignee) !== null) ? 'developers' : 'agents') === $this->standupGroup);
         app(Standups::class)->prepare($this->standupDay, $tickets, $tickets->pluck('id')->all());
         $this->standupAgenda = app(Standups::class)->agenda($this->standupDay);
-        $this->standupExtraTicketIds = [];
+        $this->standupExtraTicketIds = $ticketId === null ? [] : array_values(array_diff($this->standupExtraTicketIds, [$ticketId]));
         $this->dispatch('desk-loaded', models: ['standupAgenda']);
         $this->notice = __($this->standupGroup === 'agents' ? 'Agent follow-ups saved. Nothing was sent.' : 'Meeting prepared. Pending topics were carried forward; nothing was sent.');
         $this->problem = '';
@@ -4378,7 +4380,7 @@ class Desk extends Component
         $meetingData = $this->queue === 'standup' ? app(Standups::class)->data($this->standupDay) : null;
         $queueQuery = $ticketList ? $this->ticketQuery()->when($meetingData && $meetingData['meeting'], fn ($q) => $q->whereNotIn('id', $meetingData['items']->pluck('ticket_id')->filter())) : null;
         $queueTickets = $queueQuery && $this->queue === 'standup'
-            ? $queueQuery->select(['id', 'identifier', 'summary', 'status', 'priority', 'priority_review', 'assignee', 'reporter', 'source_updated_at', 'synced_at', 'version', 'activities'])->selectRaw(Ticket::standupSignalSql().' as standup_signal')->selectRaw("COALESCE((SELECT json_array(json_object('created', json_extract(reply.value, '$.created'), 'author', json_extract(reply.value, '$.author'), 'text', substr(COALESCE(json_extract(reply.value, '$.text'), ''), 1, 280))) FROM json_each(tickets.comments) AS reply WHERE COALESCE(json_extract(reply.value, '$.deleted'), 0) = 0 ORDER BY CAST(json_extract(reply.value, '$.created') AS INTEGER) DESC LIMIT 1), '[]') AS comments")->get()
+            ? $queueQuery->select(['id', 'identifier', 'summary', 'status', 'priority', 'priority_review', 'assignee', 'reporter', 'source_updated_at', 'synced_at', 'version', 'activities'])->selectRaw(Ticket::standupSignalSql().' as standup_signal')->selectRaw("COALESCE((SELECT json_array(json_object('created', json_extract(reply.value, '$.created'), 'author', json_extract(reply.value, '$.author'), 'text', COALESCE(json_extract(reply.value, '$.text'), ''))) FROM json_each(tickets.comments) AS reply WHERE COALESCE(json_extract(reply.value, '$.deleted'), 0) = 0 ORDER BY CAST(json_extract(reply.value, '$.created') AS INTEGER) DESC, json_extract(reply.value, '$.id') DESC LIMIT 1), '[]') AS comments")->get()
             : $queueQuery?->paginate($this->section === 'dashboard' ? 8 : 20);
         $standupNarrowed = $this->filters || collect(['status', 'priority', 'actorFilter', 'assigneeFilter', 'reporterFilter', 'typeFilter', 'areaFilter', 'tagFilter'])->contains(fn ($property) => $this->$property !== '');
         $visibleItems = $meetingData ? $meetingData['items'] : collect();
