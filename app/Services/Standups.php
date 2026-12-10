@@ -17,6 +17,10 @@ class Standups
         '1-3' => ['Vainqueur Bihame', 'Vainqueur', 'Bihame Vainqueur', 'vainqueur.bihame'],
     ];
 
+    private const CURRENT_TOPIC = "(i.ticket_id IS NULL OR json_extract(i.source,'$.version') = t.version
+        OR i.outcome IN ('blocked','done') OR i.discussed_at IS NOT NULL
+        OR i.due_at IS NOT NULL OR NULLIF(TRIM(i.decision),'') IS NOT NULL)";
+
     public static function developerName(array|string|null $person): ?string
     {
         if (is_array($person)) {
@@ -42,9 +46,8 @@ class Standups
             $explicitIds = array_values(array_intersect($explicitIds, $ownedIds));
             $rows = [];
             $settled = [];
-            $existing = DB::table('standup_items')->where('meeting_id', $meeting->id)->get(['id', 'source', 'outcome', 'ticket_id']);
-            $completed = $existing->where('outcome', 'done');
-            $reopened = [];
+            $existing = DB::table('standup_items as i')->leftJoin('tickets as t', 't.id', '=', 'i.ticket_id')->where('i.meeting_id', $meeting->id)
+                ->get(['i.id', 'i.topic_key', 'i.ticket_id', 'i.outcome', 'i.source', DB::raw(self::CURRENT_TOPIC.' as current_topic')]);
             $today = now()->timezone('Africa/Kigali')->toDateString();
             $hidden = $day === $today ? collect(Workspace::preference('standup_deferred', []))->filter(fn ($row) => ($row['until'] ?? '') > $today)->keys()->all() : [];
             $carry = DB::table('standup_items as i')->join('standup_meetings as m', 'm.id', '=', 'i.meeting_id')->where('m.day', '<', $day)
@@ -53,10 +56,10 @@ class Standups
                 ->where(fn ($part) => $part->whereNull('i.ticket_id')->orWhereIn('t.id', Ticket::standupOwned()->select('id')))
                 ->when($hidden, fn ($q) => $q->where(fn ($part) => $part->whereNull('i.ticket_id')->orWhereNotIn('i.ticket_id', $hidden)))
                 ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('standup_items as newer')->join('standup_meetings as nm', 'nm.id', '=', 'newer.meeting_id')->whereColumn('newer.topic_key', 'i.topic_key')->whereColumn('nm.day', '>', 'm.day')->where('nm.day', '<', $day))
-                ->select('i.*')->get();
+                ->whereRaw(self::CURRENT_TOPIC)->select('i.*')->get();
             foreach ($carry as $item) {
                 if ($item->outcome === 'done') {
-                    $settled[$item->ticket_id] = json_decode($item->source ?: '{}', true)['version'] ?? null;
+                    $settled[$item->ticket_id][] = json_decode($item->source ?: '{}', true)['version'] ?? null;
 
                     continue;
                 }
@@ -64,27 +67,19 @@ class Standups
                     $item->source = json_encode(array_merge(json_decode($item->source ?: '{}', true), ['explicit' => true]));
                 }
                 $rows[$item->topic_key] = ['meeting_id' => $meeting->id, 'topic_key' => $item->topic_key, 'ticket_id' => $item->ticket_id, 'title' => $item->title, 'owner' => $item->owner, 'question' => $item->question, 'decision' => $item->decision, 'outcome' => $item->outcome, 'due_at' => $item->due_at, 'source' => $item->source, 'created_at' => now(), 'updated_at' => now()];
-                if ($item->ticket_id && (json_decode($item->source ?: '{}', true)['explicit'] ?? false)) {
-                    $explicitIds[] = $item->ticket_id;
-                }
             }
-            $carriedIds = array_merge(array_column($rows, 'ticket_id'), $existing->where('outcome', '!=', 'done')->pluck('ticket_id')->filter()->all());
+            foreach ($existing->where('outcome', 'done') as $item) {
+                $settled[$item->ticket_id][] = json_decode($item->source ?: '{}', true)['version'] ?? null;
+            }
+            $pending = $existing->where('current_topic', true)->where('outcome', '!=', 'done');
+            $carriedIds = array_merge(array_column($rows, 'ticket_id'), $pending->pluck('ticket_id')->all());
             foreach ($tickets as $ticket) {
-                $completedTopics = $completed->where('ticket_id', $ticket->id);
-                if (! in_array($ticket->id, $explicitIds) || (in_array($ticket->id, $carriedIds) && $completedTopics->isEmpty()) || $ticket->resolved || in_array($ticket->status, ['Done', 'Duplicate', 'No Implementation']) || in_array($ticket->id, $hidden)) {
+                if (! in_array($ticket->id, $explicitIds) || in_array($ticket->id, $carriedIds) || in_array($ticket->id, $hidden) || in_array($ticket->version, $settled[$ticket->id] ?? [], true)) {
                     continue;
                 }
                 $key = 'ticket:'.$ticket->id;
-                if (array_key_exists($ticket->id, $settled) && $settled[$ticket->id] === $ticket->version) {
-                    continue;
-                }
-                foreach ($completedTopics as $item) {
-                    if ((json_decode($item->source ?: '{}', true)['version'] ?? null) !== $ticket->version) {
-                        $reopened[$item->id] = $ticket->version;
-                    }
-                }
-                if ($completedTopics->isNotEmpty()) {
-                    continue;
+                if ($existing->contains('topic_key', $key)) {
+                    $key .= ':'.$ticket->version;
                 }
                 $hint = $ticket->standupHint();
                 $rows[$key] ??= ['meeting_id' => $meeting->id, 'topic_key' => $key, 'ticket_id' => $ticket->id, 'title' => $ticket->identifier.' · '.$ticket->summary,
@@ -95,17 +90,15 @@ class Standups
             if ($rows) {
                 $added = DB::table('standup_items')->insertOrIgnore(array_values($rows));
             }
-            if ($reopened) {
-                $added += DB::table('standup_items')->whereIn('id', array_keys($reopened))->update(['outcome' => 'pending', 'updated_at' => now()]);
-            }
-            if ($explicitIds) {
-                $added += DB::table('standup_items')->where('meeting_id', $meeting->id)->whereIn('ticket_id', $explicitIds)->where('outcome', '!=', 'done')
+            $selected = $pending->whereIn('ticket_id', $explicitIds)->pluck('id');
+            if ($selected->isNotEmpty()) {
+                $added += DB::table('standup_items')->whereIn('id', $selected)
                     ->where(fn ($part) => $part->whereNull('source->explicit')->orWhere('source->explicit', false))
                     ->update(['source' => DB::raw("json_set(COALESCE(source,'{}'),'$.explicit',json('true'))"), 'updated_at' => now()]);
             }
             if ($added) {
                 DB::table('standup_meetings')->where('id', $meeting->id)->update(['agenda' => '', 'updated_at' => now()]);
-                Workspace::record('Prepared stand-up meeting', $day, __('Meeting prepared. Pending topics were carried forward; nothing was sent.'), ['meeting_day' => $day], 'standup-prepare:'.$meeting->id.':'.hash('sha256', json_encode([array_keys($rows), $reopened, $explicitIds])));
+                Workspace::record('Prepared stand-up meeting', $day, __('Meeting prepared. Pending topics were carried forward; nothing was sent.'), ['meeting_day' => $day], 'standup-prepare:'.$meeting->id.':'.hash('sha256', json_encode([array_keys($rows), $explicitIds])));
             }
         });
     }
@@ -115,9 +108,10 @@ class Standups
         $meeting = DB::table('standup_meetings')->where('day', $day)->first();
         $history = DB::table('standup_items as i')->join('standup_meetings as m', 'm.id', '=', 'i.meeting_id')->where('m.day', '<=', $day)->whereNotNull('i.discussed_at')
             ->groupBy('i.topic_key')->selectRaw('i.topic_key, COUNT(*) as discussions, MAX(m.day) as last_discussed, MAX(i.discussed_at) as last_discussed_at')->get()->keyBy('topic_key');
-        $items = $meeting ? DB::table('standup_items as i')->leftJoin('tickets as t', 't.id', '=', 'i.ticket_id')->where('meeting_id', $meeting->id)
-            ->select(['i.*', 't.identifier', 't.summary as current_summary', 't.version as current_version', 't.status as current_status', 't.priority as current_priority', 't.comments as current_comments', 't.assignee as current_assignee', 't.reporter as current_reporter', 't.source_updated_at as current_updated_at', 't.synced_at as current_synced_at'])->selectRaw(Ticket::standupSignalSql('t').' as current_signal')->orderByRaw("CASE i.outcome WHEN 'done' THEN 1 ELSE 0 END")->orderBy('i.owner')->orderBy('i.id')->get() : collect();
         $today = now()->timezone('Africa/Kigali')->toDateString();
+        $items = $meeting ? DB::table('standup_items as i')->leftJoin('tickets as t', 't.id', '=', 'i.ticket_id')->where('meeting_id', $meeting->id)
+            ->when($day >= $today, fn ($q) => $q->whereRaw(self::CURRENT_TOPIC))
+            ->select(['i.*', 't.identifier', 't.summary as current_summary', 't.version as current_version', 't.status as current_status', 't.priority as current_priority', 't.comments as current_comments', 't.assignee as current_assignee', 't.reporter as current_reporter', 't.source_updated_at as current_updated_at', 't.synced_at as current_synced_at'])->selectRaw(Ticket::standupSignalSql('t').' as current_signal')->orderByRaw("CASE i.outcome WHEN 'done' THEN 1 ELSE 0 END")->orderBy('i.owner')->orderBy('i.id')->get() : collect();
         $hidden = $day === $today ? collect(Workspace::preference('standup_deferred', []))->filter(fn ($row) => ($row['until'] ?? '') > $today)->keys()->all() : [];
         $eligibleTickets = Ticket::whereIn('id', $items->pluck('ticket_id')->filter())->standupOwned()->select(['id', 'status', 'priority', 'assignee', 'version', 'priority_review', 'activities', 'source_updated_at'])
             ->with(['latestFinding' => fn ($query) => $query->select('qa_reports.id', 'qa_reports.ticket_id', 'qa_reports.verdict')->selectRaw("json_object('source_version', json_extract(qa_reports.report, '$.source_version')) as report")])->get()->keyBy('id');
@@ -153,6 +147,7 @@ class Standups
         $stats = DB::table('standup_items as i')->join('standup_meetings as m', 'm.id', '=', 'i.meeting_id')->leftJoin('tickets as t', 't.id', '=', 'i.ticket_id')->whereBetween('m.day', [Carbon::parse($day)->subDays(29)->toDateString(), $day])
             ->when($day >= $today, fn ($q) => $q->where(fn ($part) => $part->where('i.outcome', 'done')->orWhereNull('i.ticket_id')->orWhere('i.source->explicit', true)->orWhereNotNull('i.discussed_at')))
             ->when($day >= $today, fn ($q) => $q->where(fn ($part) => $part->where('i.outcome', 'done')->orWhereNull('i.ticket_id')->orWhereIn('t.id', Ticket::standupOwned()->select('id'))))
+            ->when($day >= $today, fn ($q) => $q->whereRaw(self::CURRENT_TOPIC))
             ->whereExists(fn ($q) => $q->selectRaw('1')->from('standup_items as discussed')->join('standup_meetings as dm', 'dm.id', '=', 'discussed.meeting_id')->whereColumn('discussed.topic_key', 'i.topic_key')->whereNotNull('discussed.discussed_at')->whereBetween('dm.day', [Carbon::parse($day)->subDays(29)->toDateString(), $day]))
             ->whereNotExists(fn ($q) => $q->selectRaw('1')->from('standup_items as newer')->join('standup_meetings as nm', 'nm.id', '=', 'newer.meeting_id')->whereColumn('newer.topic_key', 'i.topic_key')->whereColumn('nm.day', '>', 'm.day')->where('nm.day', '<=', $day))
             ->groupBy('i.owner')->selectRaw("i.owner, COUNT(*) as topics, SUM(CASE WHEN i.outcome = 'done' AND i.discussed_at IS NOT NULL THEN 1 ELSE 0 END) as completed, SUM(CASE WHEN i.outcome = 'blocked' THEN 1 ELSE 0 END) as blocked, SUM(CASE WHEN t.resolved = 1 THEN 1 ELSE 0 END) as tickets_resolved")->orderBy('i.owner')->get();

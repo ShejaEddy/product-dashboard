@@ -962,6 +962,40 @@ class WorkspaceTest extends TestCase
             $this->assertSame($expected, Ticket::whereKey($selected->id)->standup()->exists());
             $this->assertSame($expected, app(Standups::class)->data($currentDay)['items']->contains('ticket_id', $selected->id), 'Selected triage topics still require current developer ownership evidence.');
         }
+        $this->travelTo(Carbon::parse($currentDay.' 07:00 UTC'));
+        $explicit->call('restoreStandup', $selected->id);
+        $service = app(Standups::class);
+        $selected->update(['version' => 'after-pickup', 'status' => 'Being handled', 'comments' => [], 'activities' => [['field' => ['name' => 'Status'], 'timestamp' => now()->getTimestampMs(), 'added' => [['name' => 'Being handled']]]]]);
+        $old = DB::table('standup_items')->where('meeting_id', $shared->id)->where('ticket_id', $selected->id)->first();
+        DB::table('standup_items')->insert(array_replace((array) $old, ['id' => null, 'topic_key' => 'review:stale-question', 'owner' => 'Owner needed']));
+        $this->assertFalse(Ticket::whereKey($selected->id)->standup()->exists());
+        $this->assertFalse($service->data($currentDay)['items']->contains('ticket_id', $selected->id));
+        $this->assertStringNotContainsString($selected->sourceUrl(), $service->agenda($currentDay));
+        $nextDay = now()->addDay()->toDateString();
+        $service->prepare($nextDay, []);
+        $this->assertFalse(DB::table('standup_items')->where('meeting_id', DB::table('standup_meetings')->where('day', $nextDay)->value('id'))->where('ticket_id', $selected->id)->exists());
+
+        foreach ([
+            [$selected->reporter, 'Expected 14 metres, but only 11 were imported.', true],
+            [$developer, 'Expected 14 metres, but only 11 were imported.', false],
+            [$selected->reporter, "It now matches.\n> Expected 14 metres, but only 11 were imported.", false],
+            [$selected->reporter, 'Expected 14, got 11 on the latest import.', true],
+        ] as [$author, $text, $expected]) {
+            $selected->update(['comments' => [['id' => 'measurement', 'created' => now()->getTimestampMs(), 'author' => $author, 'text' => $text]]]);
+            $this->assertSame($expected, Ticket::whereKey($selected->id)->standup()->exists());
+            $this->assertSame($expected ? 'feedback' : null, $selected->fresh()->standupHint()['signal']);
+        }
+        $service->prepare($currentDay, [$selected], [$selected->id]);
+        $service->prepare($currentDay, [$selected], [$selected->id]);
+        $active = $service->data($currentDay)['items']->where('ticket_id', $selected->id)->sole();
+        $this->assertSame($developer['fullName'], $active->owner);
+        $this->assertNotSame($old->id, $active->id);
+        $this->assertStringContainsString('from 14 to 11', $active->question);
+        $this->assertDatabaseHas('standup_items', ['id' => $old->id, 'question' => $old->question, 'source' => $old->source]);
+        DB::table('standup_items')->where('id', $active->id)->update(['decision' => 'Compare the import totals together.', 'due_at' => $nextDay]);
+        $selected->update(['version' => 'newer-reply']);
+        $service->prepare($nextDay, []);
+        $this->assertSame('Compare the import totals together.', $service->data($nextDay)['items']->where('ticket_id', $selected->id)->sole()->decision);
         Http::assertSentCount(1);
         Http::assertSent(fn ($request) => $request->url() === 'https://api.openai.com/v1/responses' && $request['model'] === 'synthetic-standup-model');
     }

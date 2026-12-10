@@ -2770,6 +2770,7 @@
     "Automated update": "Automatische Meldung",
     "Automated update via": "Automatische Meldung über",
     "Changes requested": "Änderungen angefordert",
+    "Where does the result change from :expected to :actual in the reported example?": "An welcher Stelle ändert sich das Ergebnis im gemeldeten Beispiel von :expected auf :actual?",
     "What remains to address “:issue”, and who owns the next step?": "Was ist bei „:issue“ noch zu erledigen und wer übernimmt den nächsten Schritt?",
     "This ticket returned to development after review or completion.": "Dieses Ticket ging nach der Prüfung oder dem Abschluss zurück in die Entwicklung.",
     "What still needs changing after review, and who is picking it up?": "Was muss nach der Prüfung noch geändert werden und wer übernimmt das?",

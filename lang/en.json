@@ -2770,6 +2770,7 @@
     "Automated update": "Automated update",
     "Automated update via": "Automated update via",
     "Changes requested": "Changes requested",
+    "Where does the result change from :expected to :actual in the reported example?": "Where does the result change from :expected to :actual in the reported example?",
     "What remains to address “:issue”, and who owns the next step?": "What remains to address “:issue”, and who owns the next step?",
     "This ticket returned to development after review or completion.": "This ticket returned to development after review or completion.",
     "What still needs changing after review, and who is picking it up?": "What still needs changing after review, and who is picking it up?",

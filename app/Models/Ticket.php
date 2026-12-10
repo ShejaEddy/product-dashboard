@@ -30,6 +30,8 @@ class Ticket extends Model
         'scope' => ['we agreed', 'supersedes', 'latest requirement', 'we will not import', 'already approved', 'should not get implemented'],
     ];
 
+    private const REPORTED_SHORTFALLS = ['*[0-9]*, but only [0-9]*', '*expected [0-9]*, got [0-9]*', '*expected [0-9]*, actual [0-9]*'];
+
     public const WORKFLOW = 'Status guides ownership for all tickets. IT verification means internal testing and peer review. Waiting for review means the change is on PROD and ready for reporter testing; wait for reporter feedback. Confirmed means requirements or reviewed feedback are ready for developer action. Being handled means a developer has picked up the work. Confirmed to Being handled is normal developer pickup, not an inconsistency by itself. Being handled to IT verification is normal progress into internal testing, not an inconsistency by itself. An older Being handled reply is not a mismatch when the current status is IT verification, and an older Confirmed reply is not a mismatch after developer pickup. Normal progress alone is not a stand-up topic. Use genuine review problems, urgency or evidenced stalled work; account for recent developer pickup and healthy internal-testing updates. Critical or Show-stopper priority alone does not override a recent developer pickup, status progress or developer reply. A reply older than the latest status change describes an earlier state, not a current problem or mismatch. A question mark alone is not a failed review. Routine staging notices and ordinary acceptance checks are normal progress, not discussion triggers. Stand-up suggestions require developer-owned work. Waiting for review is reporter-owned and never joins the developer agenda, even after manual selection, a PR-review notification or an urgent priority. Examination and On Hold require a recorded Developer next step with nonempty evidence on the current source version; assignment or silence alone is insufficient. IT verification needs more than five working days in that status and the selected quiet interval without a recent reply; genuine current review problems remain independent. An automated PR-review notice needs quoted requested changes after the last status transition and the selected quiet interval. A bare link, staging update or release notice does not become a meeting topic with age; a current failed finding, missing urgent owner or explicit priority review is separate evidence. An overdue verification age never overrides a healthy recent update. Consider only current authored comment text, not quoted email history or PR titles in routine staging/release notices. A quiet Confirmed backlog ticket needs evidence such as a return from review, an outstanding review request or an explicit developer blocker. A current contradictory handoff by the assignee merits clarification. Suggestions never enroll tickets; the owner explicitly selects topics. Preserve past decisions after ownership changes without carrying them into the active developer meeting. Unassigned tickets qualify only for Critical or Show-stopper urgency and are listed last. When reporter feedback needs more work, propose Confirmed; the developer selects Being handled when resuming. A reporter reply is not acceptance, completion or closure. Reply requested and Processing can continue are optional tags; missing or stale tags never determine ownership or block an action. Peer review belongs under IT verification without a required tag. Status and tags are workflow signals, never verified deployment, merge or QA evidence. Historical inconsistencies need exact conversation evidence and an owner-reviewed proposal, never automatic correction.';
 
     protected $guarded = [];
@@ -198,6 +200,9 @@ class Ticket extends Model
         }
         foreach (self::STANDUP_SIGNALS as $kind => $phrases) {
             $match = '('.implode(' OR ', array_map(fn ($phrase) => "$text LIKE '%".str_replace("'", "''", $phrase)."%'", $phrases)).')';
+            if ($kind === 'feedback') {
+                $match = '('.$match.' OR '.implode(' OR ', array_map(fn ($pattern) => "$text GLOB '$pattern'", self::REPORTED_SHORTFALLS)).')';
+            }
             $status = match ($kind) {
                 'blocked' => "tickets.status IN ('Confirmed','Being handled','IT verification') AND json_extract(reply.value,'$.author.id') = json_extract(tickets.assignee,'$.id')",
                 'clarify' => "tickets.status IN ('Confirmed','Being handled','IT verification','Waiting for review')",
@@ -346,7 +351,9 @@ class Ticket extends Model
                     'scope' => in_array($this->status, ['Confirmed', 'Being handled']) || preg_match('/^(On Hold|Examination)(?:_\d+)?$/i', $this->status ?? ''),
                     default => in_array($this->status, array_keys(self::STATUS_ACTORS)),
                 };
-                if ($eligible && ($candidate === 'changes' || ! str_starts_with(strtolower(ltrim($text)), '[automatic message]')) && collect($phrases)->contains(fn ($phrase) => str_contains(strtolower($text), $phrase))) {
+                $matches = collect($phrases)->contains(fn ($phrase) => str_contains(strtolower($text), $phrase))
+                    || ($candidate === 'feedback' && collect(self::REPORTED_SHORTFALLS)->contains(fn ($pattern) => fnmatch($pattern, strtolower($text))));
+                if ($eligible && ($candidate === 'changes' || ! str_starts_with(strtolower(ltrim($text)), '[automatic message]')) && $matches) {
                     $signal = $candidate;
                     break;
                 }
@@ -373,6 +380,9 @@ class Ticket extends Model
             'scope' => ['The latest reply changes or clarifies the agreed scope.', 'Confirm the latest agreed scope, what is already covered, and who owns the remaining work.'],
             default => null,
         };
+        if ($signal === 'feedback' && preg_match('/\b(\d+(?:[.,]\d+)*)\s*(?:[\p{L}]+\s*)?,\s*(?:but only|got|actual)\s+(\d+(?:[.,]\d+)*)\b/iu', $text, $quantities)) {
+            $discussion[1] = __('Where does the result change from :expected to :actual in the reported example?', ['expected' => $quantities[1], 'actual' => $quantities[2]]);
+        }
         $reviewPoint = null;
         if ($signal === 'changes' && preg_match('/^\[Automatic Message\].*?Requested changes:\s*\n(?<review>>.*)/is', trim($last['text'] ?? ''), $review)
             && preg_match('/^>\s*\*\*(?:\d+[.)]\s*)?([^*\r\n]+)\*\*/m', $review['review'], $heading)) {
