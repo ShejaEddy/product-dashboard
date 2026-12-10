@@ -1,0 +1,2 @@
+body { background: var(--paper) !important; }
+.desk-content, .desk-content *, .desk-sidebar, .desk-sidebar * { visibility: hidden !important; }

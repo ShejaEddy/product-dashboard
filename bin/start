@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+docker info >/dev/null 2>&1 || { echo 'Start Docker Desktop, then retry ./bin/start.' >&2; exit 1; }
+[ -f .env ] || cp .env.example .env
+[ -f database/database.sqlite ] || touch database/database.sqlite
+vendor/bin/sail up -d
+vendor/bin/sail artisan migrate --force
+vendor/bin/sail artisan dashboard:agent-pair --host-path="$PWD"
+companion_pid_file="storage/app/private/local-agent.pid"
+companion_running=false
+if [ -f "$companion_pid_file" ]; then
+    companion_pid="$(cat "$companion_pid_file")"
+    case "$(ps -p "$companion_pid" -o command= 2>/dev/null || true)" in
+        *"$PWD/bin/codex-companion.py"*) companion_running=true ;;
+    esac
+fi
+if [ "$companion_running" = false ]; then
+    python3 - <<'PYTHON'
+from pathlib import Path
+import subprocess
+import sys
+
+root = Path.cwd()
+with (root / "storage/logs/codex-companion.log").open("ab") as log:
+    process = subprocess.Popen([sys.executable, str(root / "bin/codex-companion.py")], stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
+(root / "storage/app/private/local-agent.pid").write_text(str(process.pid) + "\n")
+PYTHON
+fi
+printf 'Bildau Product Desk: http://127.0.0.1:8096\n'

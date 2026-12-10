@@ -1,0 +1,2 @@
+@props(['ticketId', 'identifier'])
+<button type="button" {{ $attributes->class('ticket-open') }} title="{{ $identifier ? __('Open :ticket', ['ticket' => $identifier]) : __('Ticket unavailable') }}" @if($ticketId && $identifier) data-workspace-url="{{ $this instanceof \App\Livewire\Desk ? $this->workspaceUrl('ticket', $identifier) : route('workspace.ticket', ['reference' => $identifier]) }}" @else disabled @endif>{{ $slot }}</button>

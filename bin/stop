@@ -1,0 +1,12 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+companion_pid_file="storage/app/private/local-agent.pid"
+if [ -f "$companion_pid_file" ]; then
+    companion_pid="$(cat "$companion_pid_file")"
+    case "$(ps -p "$companion_pid" -o command= 2>/dev/null || true)" in
+        *"$PWD/bin/codex-companion.py"*) kill "$companion_pid" 2>/dev/null || true ;;
+    esac
+    rm -f "$companion_pid_file"
+fi
+vendor/bin/sail stop

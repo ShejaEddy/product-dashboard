@@ -1,0 +1,35 @@
+@props(['name' => 'home'])
+@php
+$paths = [
+'alert'=>'M12 3 2 21h20L12 3Zm0 6v5m0 3h.01',
+'chevron-down'=>'m6 9 6 6 6-6',
+'copy'=>'M8 8h12v13H8V8ZM5 16H3V3h12v2',
+'bell'=>'M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9ZM10 21h4',
+'volume'=>'M11 4 6 8H3v8h3l5 4V4Zm4 4a6 6 0 0 1 0 8m3-11a10 10 0 0 1 0 14',
+'volume-off'=>'M11 4 6 8H3v8h3l5 4V4Zm5 5 6 6m0-6-6 6',
+'home'=>'M3 10.5 12 3l9 7.5M5 9v11h5v-6h4v6h5V9',
+'inbox'=>'M4 4h16v16H4V4Zm0 10h5l2 3h2l2-3h5M8 8h8',
+'chat'=>'M4 4h16v13H9l-5 4V4Zm4 5h8m-8 4h5',
+'flag'=>'M5 21V3m0 1h13l-3 4 3 4H5',
+'clock'=>'M12 8v5l3 2m6-3a9 9 0 1 1-18 0 9 9 0 0 1 18 0',
+'beaker'=>'M9 3h6M10 3v7l-6 9a1 1 0 0 0 1 2h14a1 1 0 0 0 1-2l-6-9V3M8 15h8',
+'code'=>'m8 7-5 5 5 5m8-10 5 5-5 5M14 4l-4 16',
+'pause'=>'M9 8v8m6-8v8m6-4a9 9 0 1 1-18 0 9 9 0 0 1 18 0',
+'question'=>'M9.5 9a2.5 2.5 0 1 1 4 2c-1 .5-1.5 1-1.5 2m0 3h.01M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0',
+'tickets'=>'M5 3h14v18H5V3Zm4 5h6m-6 4h6m-6 4h4',
+'mail'=>'M3 5h18v14H3V5Zm0 1 9 7 9-7',
+'review'=>'M9 4h6m-6 0V2h6v2m0 0h4v17H5V4h4m0 9 2 2 5-5',
+'activity'=>'M3 12h4l3-8 4 16 3-8h4',
+'settings'=>'M12 8a4 4 0 1 0 0 8 4 4 0 0 0 0-8ZM4 8l2-3 3 1 2-3h3l1 3 3 1 2 3-2 2v3l1 2-3 3-3-1-3 1-3-2v-3l-3-2 1-3Z',
+'chart'=>'M4 3v18h17M8 16v-4m5 4V6m5 10V9',
+'search'=>'m16 16 5 5M18 10a8 8 0 1 1-16 0 8 8 0 0 1 16 0',
+'plus'=>'M12 5v14M5 12h14',
+'arrow'=>'M5 12h14m-5-5 5 5-5 5',
+'refresh'=>'M20 8a8 8 0 0 0-14-3L3 8m0-5v5h5m-4 8a8 8 0 0 0 14 3l3-3m0 5v-5h-5',
+'close'=>'m6 6 12 12M6 18 18 6',
+'check'=>'m5 12 4 4L19 6',
+'logout'=>'M9 4H4v16h5m5-4 4-4-4-4m-6 4h10',
+'link'=>'m10 13 4-4m-6 7-2 2a4 4 0 0 1-6-6l6-6a4 4 0 0 1 6 0m0 2 2-2a4 4 0 0 1 6 6l-6 6a4 4 0 0 1-6 0',
+];
+@endphp
+<svg {{ $attributes->class(['desk-icon']) }} viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="{{ $paths[$name] ?? $paths['home'] }}" /></svg>

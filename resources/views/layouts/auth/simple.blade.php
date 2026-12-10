@@ -1,0 +1,2 @@
+<!DOCTYPE html>
+<html lang="{{ app()->getLocale() }}" data-theme="light"><head>@include('partials.head')</head><body><main class="mx-auto flex min-h-screen max-w-sm flex-col justify-center gap-8 p-6"><a href="{{ route('home') }}" class="brand"><span class="brand-mark">b<span>.</span></span><span>bildau<span class="brand-sub">PRODUCT DESK</span></span></a><livewire:language-switcher />{{ $slot }}</main>@livewireScriptConfig @fluxScripts</body></html>

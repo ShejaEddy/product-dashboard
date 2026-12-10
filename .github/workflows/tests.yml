@@ -1,0 +1,28 @@
+name: tests
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Bootstrap dependencies in PHP 8.4
+        run: docker run --rm -v "$PWD:/app" -w /app laravelsail/php84-composer:latest composer install --no-interaction
+      - name: Prepare local environment
+        run: |
+          cp .env.example .env
+          echo "WWWUSER=$(id -u)" >> .env
+          echo "WWWGROUP=$(id -g)" >> .env
+          touch database/database.sqlite
+          vendor/bin/sail up -d --build
+          vendor/bin/sail artisan key:generate
+          vendor/bin/sail npm ci
+          vendor/bin/sail npm run build
+      - name: Isolated tests
+        run: vendor/bin/sail artisan test
+      - name: Stop application
+        if: always()
+        run: vendor/bin/sail down

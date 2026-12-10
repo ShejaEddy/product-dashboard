@@ -1,0 +1,1 @@
+<!DOCTYPE html><html lang="{{ app()->getLocale() }}" data-theme="light"><head>@include('partials.head')@livewireStyles</head><body>{{ $slot }}<x-desk-media/><x-desk-confirmation/>@livewireScriptConfig @fluxScripts</body></html>
