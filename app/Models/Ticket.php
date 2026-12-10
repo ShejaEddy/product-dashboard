@@ -28,7 +28,7 @@ class Ticket extends Model
         'scope' => ['we agreed', 'supersedes', 'latest requirement', 'we will not import', 'already approved', 'should not get implemented'],
     ];
 
-    public const WORKFLOW = 'Status guides ownership for all tickets. IT verification means internal testing and peer review. Waiting for review means the change is on PROD and ready for reporter testing; wait for reporter feedback. Confirmed means requirements or reviewed feedback are ready for developer action. Being handled means a developer has picked up the work. Confirmed to Being handled is normal developer pickup, not an inconsistency by itself. Being handled to IT verification is normal progress into internal testing, not an inconsistency by itself. An older Being handled reply is not a mismatch when the current status is IT verification, and an older Confirmed reply is not a mismatch after developer pickup. Normal progress alone is not a stand-up topic. Use genuine review problems, urgency or evidenced stalled work; account for recent developer pickup and healthy internal-testing updates. Critical or Show-stopper priority alone does not override a recent developer pickup, status progress or developer reply. A reply older than the latest status change describes an earlier state, not a current problem or mismatch. A question mark alone is not a failed review. Routine staging notices and ordinary acceptance checks are normal progress, not discussion triggers. Nonurgent IT verification needs more than five working days in that status and the selected quiet interval without a recent reply; genuine review problems remain independent. Unassigned tickets qualify only for Critical or Show-stopper urgency and are listed last. When reporter feedback needs more work, propose Confirmed; the developer selects Being handled when resuming. A reporter reply is not acceptance, completion or closure. Reply requested and Processing can continue are optional tags; missing or stale tags never determine ownership or block an action. Peer review belongs under IT verification without a required tag. Status and tags are workflow signals, never verified deployment, merge or QA evidence. Historical inconsistencies need exact conversation evidence and an owner-reviewed proposal, never automatic correction.';
+    public const WORKFLOW = 'Status guides ownership for all tickets. IT verification means internal testing and peer review. Waiting for review means the change is on PROD and ready for reporter testing; wait for reporter feedback. Confirmed means requirements or reviewed feedback are ready for developer action. Being handled means a developer has picked up the work. Confirmed to Being handled is normal developer pickup, not an inconsistency by itself. Being handled to IT verification is normal progress into internal testing, not an inconsistency by itself. An older Being handled reply is not a mismatch when the current status is IT verification, and an older Confirmed reply is not a mismatch after developer pickup. Normal progress alone is not a stand-up topic. Use genuine review problems, urgency or evidenced stalled work; account for recent developer pickup and healthy internal-testing updates. Critical or Show-stopper priority alone does not override a recent developer pickup, status progress or developer reply. A reply older than the latest status change describes an earlier state, not a current problem or mismatch. A question mark alone is not a failed review. Routine staging notices and ordinary acceptance checks are normal progress, not discussion triggers. Stand-up suggestions require developer-owned work. Waiting for review is reporter-owned and never joins the developer agenda, even after manual selection, a PR-review notification or an urgent priority. Examination and On Hold require a recorded Developer next step with nonempty evidence on the current source version; assignment or silence alone is insufficient. IT verification needs more than five working days in that status and the selected quiet interval without a recent reply; genuine current review problems remain independent. A fresh automated PR-review notification is normal developer work until the selected quiet interval elapses; a current failed finding, missing urgent owner or explicit priority review is separate evidence. An overdue verification age never overrides a healthy recent update. Consider only current authored comment text, not quoted email history or PR titles in routine staging/release notices. Suggestions never enroll tickets; the owner explicitly selects topics. Preserve past decisions after ownership changes without carrying them into the active developer meeting. Unassigned tickets qualify only for Critical or Show-stopper urgency and are listed last. When reporter feedback needs more work, propose Confirmed; the developer selects Being handled when resuming. A reporter reply is not acceptance, completion or closure. Reply requested and Processing can continue are optional tags; missing or stale tags never determine ownership or block an action. Peer review belongs under IT verification without a required tag. Status and tags are workflow signals, never verified deployment, merge or QA evidence. Historical inconsistencies need exact conversation evidence and an owner-reviewed proposal, never automatic correction.';
 
     protected $guarded = [];
 
@@ -175,12 +175,17 @@ class Ticket extends Model
 
     public static function standupSignalSql(string $table = 'tickets'): string
     {
+        $body = "LOWER(COALESCE(json_extract(reply.value,'$.text'),''))";
+        $markers = ["\n>", '<blockquote', '<p id="reply-intro"', "<p id='reply-intro'"];
+        $ends = array_map(fn ($marker) => "COALESCE(NULLIF(INSTR($body,'".str_replace("'", "''", $marker)."'),0),LENGTH($body)+1)", $markers);
+        $text = "SUBSTR($body,1,MIN(".implode(',', $ends).')-1)';
+        $routine = "$text LIKE '[automatic message]%the code for % is now in staging:%' OR $text LIKE '[automatic message]%the requested changes % have been released%' OR $text LIKE '[automatic message]%relevant pull requests for %'";
         $cases = [];
         foreach (self::STANDUP_SIGNALS as $kind => $phrases) {
-            $match = '('.implode(' OR ', array_map(fn ($phrase) => "LOWER(COALESCE(json_extract(reply.value,'$.text'),'')) LIKE '%".str_replace("'", "''", $phrase)."%'", $phrases)).')';
+            $match = '('.implode(' OR ', array_map(fn ($phrase) => "$text LIKE '%".str_replace("'", "''", $phrase)."%'", $phrases)).')';
             $status = match ($kind) {
-                'clarify' => "tickets.status = 'Waiting for review'",
-                'feedback' => "tickets.status = 'Waiting for review' AND json_extract(reply.value,'$.author.id') = json_extract(tickets.reporter,'$.id')",
+                'clarify' => "tickets.status IN ('Confirmed','Being handled','IT verification','Waiting for review')",
+                'feedback' => "tickets.status IN ('Confirmed','Being handled','IT verification','Waiting for review') AND json_extract(reply.value,'$.author.id') = json_extract(tickets.reporter,'$.id')",
                 'scope' => "(tickets.status IN ('Confirmed','Being handled','On Hold','Examination') OR tickets.status GLOB 'Examination_[0-9]*' OR tickets.status GLOB 'On Hold_[0-9]*')",
                 default => "tickets.status IN ('Confirmed','Being handled','IT verification','Waiting for review')",
             };
@@ -188,8 +193,9 @@ class Ticket extends Model
         }
 
         $statusChanged = "(SELECT MAX(CAST(json_extract(change.value,'$.timestamp') AS INTEGER)) FROM json_each(tickets.activities) change WHERE json_extract(change.value,'$.field.name')='Status' AND CAST(json_extract(change.value,'$.timestamp') AS INTEGER) <= ".now()->getTimestampMs().')';
+        $last = "SELECT value FROM json_each(tickets.comments) WHERE COALESCE(json_extract(value,'$.deleted'),0)=0 ORDER BY CAST(json_extract(value,'$.created') AS INTEGER) DESC,json_extract(value,'$.id') DESC LIMIT 1";
 
-        return str_replace('tickets.', $table.'.', "(SELECT CASE WHEN CAST(json_extract(reply.value,'$.created') AS INTEGER) < COALESCE($statusChanged,0) THEN NULL ".implode(' ', $cases)." END FROM json_each(tickets.comments) reply WHERE COALESCE(json_extract(reply.value,'$.deleted'),0)=0 ORDER BY CAST(json_extract(reply.value,'$.created') AS INTEGER) DESC,json_extract(reply.value,'$.id') DESC LIMIT 1)");
+        return str_replace('tickets.', $table.'.', "(SELECT CASE WHEN CAST(json_extract(reply.value,'$.created') AS INTEGER) < COALESCE($statusChanged,0) OR ($routine) THEN NULL ".implode(' ', $cases)." END FROM ($last) reply)");
     }
 
     public function scopeDiscussionSignal(Builder $query): Builder
@@ -218,13 +224,23 @@ class Ticket extends Model
     {
         $quietDays = (int) self::standupSettings()['quiet_days'];
 
-        return $query->where(fn ($part) => $part->whereRaw("NULLIF(json_extract(tickets.assignee,'$.id'),'') IS NOT NULL")->orWhereIn('priority', ['Critical', 'Show-stopper']))
-            ->where(fn ($part) => $part->whereNull('status')->orWhere('status', '!=', 'IT verification')->orWhere(fn ($age) => $age->inVerificationFor(6)))
+        return $query->standupOwned()->where(fn ($part) => $part->whereRaw("NULLIF(json_extract(tickets.assignee,'$.id'),'') IS NOT NULL")->orWhereIn('priority', ['Critical', 'Show-stopper']))
+            ->where(fn ($part) => $part->quiet($quietDays)->orWhere('priority_review', true)->orWhereNull('assignee->id')
+                ->orWhereHas('latestFinding', fn ($finding) => $finding->where('verdict', 'Local Fail')->whereColumn('qa_reports.report->source_version', 'tickets.version'))
+                ->orWhereRaw("COALESCE((SELECT LOWER(LTRIM(json_extract(reply.value,'$.text'))) LIKE '[automatic message]%' FROM json_each(tickets.comments) reply WHERE COALESCE(json_extract(reply.value,'$.deleted'),0)=0 ORDER BY CAST(json_extract(reply.value,'$.created') AS INTEGER) DESC,json_extract(reply.value,'$.id') DESC LIMIT 1),0)=0"))
+            ->where(fn ($part) => $part->where('status', '!=', 'IT verification')->orWhere(fn ($signal) => $signal->discussionSignal())->orWhere(fn ($age) => $age->inVerificationFor(6)))
             ->where(fn ($part) => $part->whereNull('status')->orWhere('status', '!=', 'IT verification')->orWhere('priority_review', true)->orWhereRaw("NULLIF(json_extract(tickets.assignee,'$.id'),'') IS NULL")
-                ->orWhere(fn ($signal) => $signal->discussionSignal())->orWhere(fn ($quiet) => $quiet->quiet($quietDays))->orWhere(fn ($long) => $long->inVerificationFor(self::VERIFICATION_EXPECTED_DAYS)))
+                ->orWhere(fn ($signal) => $signal->discussionSignal())->orWhere(fn ($quiet) => $quiet->quiet($quietDays)))
             ->where(fn ($part) => $part->whereNull('status')->orWhere('status', '!=', 'Being handled')->orWhere('priority_review', true)->orWhereRaw("NULLIF(json_extract(tickets.assignee,'$.id'),'') IS NULL")
                 ->orWhere(fn ($signal) => $signal->discussionSignal())
                 ->orWhereRaw("NOT EXISTS (SELECT 1 FROM json_each(tickets.activities) change, json_each(change.value,'$.added') added WHERE json_extract(change.value,'$.field.name')='Status' AND json_extract(added.value,'$.name')='Being handled' AND CAST(json_extract(change.value,'$.timestamp') AS INTEGER) > ? AND CAST(json_extract(change.value,'$.timestamp') AS INTEGER) <= ?)", [now()->subDays($quietDays)->getTimestampMs(), now()->getTimestampMs()]));
+    }
+
+    public function scopeStandupOwned(Builder $query): Builder
+    {
+        return $query->where('resolved', false)->where(fn ($part) => $part->whereIn('status', ['Confirmed', 'Being handled', 'IT verification'])
+            ->orWhere(fn ($decision) => $decision->where(fn ($status) => $status->whereIn('status', ['On Hold', 'Examination'])->orWhereRaw("status GLOB 'Examination_[0-9]*' OR status GLOB 'On Hold_[0-9]*'"))
+                ->where('next_actor', 'Developer')->whereColumn('action_version', 'version')->whereRaw("TRIM(COALESCE(action_evidence,'')) != ''")));
     }
 
     public function scopeUrgent(Builder $query, int $days): Builder
@@ -265,11 +281,11 @@ class Ticket extends Model
         $today = now()->timezone('Africa/Kigali')->toDateString();
         $hidden = ($day ?? $today) === $today ? collect(Workspace::preference('standup_deferred', []))->filter(fn ($row) => ($row['until'] ?? '') > $today)->keys()->all() : [];
 
-        return $query->standupEligible()->where('resolved', false)->whereNotIn('id', $hidden)->whereNotExists(function ($done) use ($day, $today) {
+        return $query->standupEligible()->whereNotIn('id', $hidden)->whereNotExists(function ($done) use ($day, $today) {
             $done->selectRaw('1')->from('standup_items as finished')->join('standup_meetings as meeting', 'meeting.id', '=', 'finished.meeting_id')
                 ->whereColumn('finished.ticket_id', 'tickets.id')->where('meeting.day', '<=', $day ?? $today)->where('finished.outcome', 'done')->whereColumn('finished.source->version', 'tickets.version');
         })->where(function ($attention) use ($settings) {
-            $attention->quiet((int) ($settings['quiet_days'] ?? 3))->orWhere(fn ($long) => $long->inVerificationFor(self::VERIFICATION_EXPECTED_DAYS))
+            $attention->quiet((int) ($settings['quiet_days'] ?? 3))
                 ->orWhere(fn ($part) => $part->discussionSignal())
                 ->orWhereNull('assignee->id')->orWhere(fn ($part) => $part->urgent((int) ($settings['quiet_days'] ?? 3)))->orWhere('priority_review', true);
         })->where(function ($part) use ($settings) {
@@ -278,10 +294,8 @@ class Ticket extends Model
                 $part->orWhereIn('status', ['Confirmed', 'Being handled']);
             }
             if ($settings['include_examination'] ?? true) {
-                $part->orWhere(fn ($q) => $q->whereIn('status', self::decisionStatuses('Examination'))->whereNotNull('assignee->id'));
-                $part->orWhere(fn ($q) => $q->whereIn('status', self::decisionStatuses())->whereRaw(self::standupSignalSql().' IS NOT NULL'));
+                $part->orWhereIn('status', self::decisionStatuses());
             }
-            $part->orWhere(fn ($q) => $q->where('status', 'Waiting for review')->discussionSignal());
         })->when($settings['tags'] ?? [], fn ($part, $tags) => $part->whereRaw("EXISTS (SELECT 1 FROM json_each(tickets.tags) AS tag WHERE json_extract(tag.value,'$.id') IN (".implode(',', array_fill(0, count($tags), '?')).'))', $tags));
     }
 
@@ -296,18 +310,20 @@ class Ticket extends Model
         $signal = $this->getAttribute('standup_signal');
         $statusChanged = collect($this->activities ?? [])->filter(fn ($change) => ($change['field']['name'] ?? null) === 'Status' && ($change['timestamp'] ?? 0) <= now()->getTimestampMs())->max('timestamp') ?? 0;
         $currentReply = $last && ($last['created'] ?? 0) >= $statusChanged;
+        $text = preg_split('/\n>|<blockquote|<p id=[\x{0022}\x{0027}]reply-intro[\x{0022}\x{0027}]/iu', $last['text'] ?? '', 2)[0];
+        $routine = preg_match('/^\[Automatic Message\].*(?:The code for .* is now in staging:|The requested changes .* have been released|Relevant pull requests for )/isu', $text);
         $enteredVerification = $this->status === 'IT verification' ? collect($this->activities ?? [])->filter(fn ($change) => ($change['field']['name'] ?? null) === 'Status' && collect($change['added'] ?? [])->contains('name', 'IT verification') && ($change['timestamp'] ?? 0) <= now()->getTimestampMs())->max('timestamp') : null;
         $verificationDays = $enteredVerification ? (int) Carbon::createFromTimestampMs($enteredVerification)->timezone('Africa/Kigali')->startOfDay()->diffInWeekdays(now()->timezone('Africa/Kigali')->startOfDay()) : null;
         $overdueVerification = $verificationDays >= self::VERIFICATION_EXPECTED_DAYS;
-        if ($currentReply && ! array_key_exists('standup_signal', $this->getAttributes())) {
+        if ($currentReply && ! $routine && ! array_key_exists('standup_signal', $this->getAttributes())) {
             foreach (self::STANDUP_SIGNALS as $candidate => $phrases) {
                 $eligible = match ($candidate) {
-                    'clarify' => $this->status === 'Waiting for review',
-                    'feedback' => $this->status === 'Waiting for review' && ($last['author']['id'] ?? null) === ($this->reporter['id'] ?? ''),
+                    'clarify' => isset(self::STATUS_ACTORS[$this->status]),
+                    'feedback' => isset(self::STATUS_ACTORS[$this->status]) && ($last['author']['id'] ?? null) === ($this->reporter['id'] ?? ''),
                     'scope' => in_array($this->status, ['Confirmed', 'Being handled']) || preg_match('/^(On Hold|Examination)(?:_\d+)?$/i', $this->status ?? ''),
                     default => in_array($this->status, array_keys(self::STATUS_ACTORS)),
                 };
-                if ($eligible && collect($phrases)->contains(fn ($phrase) => str_contains(strtolower($last['text'] ?? ''), $phrase))) {
+                if ($eligible && collect($phrases)->contains(fn ($phrase) => str_contains(strtolower($text), $phrase))) {
                     $signal = $candidate;
                     break;
                 }

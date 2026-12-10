@@ -1227,7 +1227,7 @@ class Desk extends Component
     {
         $this->validate(['standupDay' => 'required|date_format:Y-m-d']);
         $this->validate(['standupExtraTicketIds' => 'array|max:100', 'standupExtraTicketIds.*' => 'integer|distinct|exists:tickets,id']);
-        $tickets = Ticket::whereIn('id', $this->standupExtraTicketIds)->get()
+        $tickets = Ticket::whereIn('id', $this->standupExtraTicketIds)->standupOwned()->get()
             ->filter(fn ($ticket) => ((empty($ticket->assignee['id']) || Standups::developerName($ticket->assignee) !== null) ? 'developers' : 'agents') === $this->standupGroup);
         app(Standups::class)->prepare($this->standupDay, $tickets, $tickets->pluck('id')->all());
         $this->standupAgenda = app(Standups::class)->agenda($this->standupDay);
@@ -4378,7 +4378,7 @@ class Desk extends Component
         $meetingData = $this->queue === 'standup' ? app(Standups::class)->data($this->standupDay) : null;
         $queueQuery = $ticketList ? $this->ticketQuery()->when($meetingData && $meetingData['meeting'], fn ($q) => $q->whereNotIn('id', $meetingData['items']->pluck('ticket_id')->filter())) : null;
         $queueTickets = $queueQuery && $this->queue === 'standup'
-            ? $queueQuery->select(['id', 'identifier', 'summary', 'status', 'priority', 'priority_review', 'assignee', 'version', 'activities'])->selectRaw(Ticket::standupSignalSql().' as standup_signal')->selectRaw("COALESCE((SELECT json_array(json_object('created', json_extract(reply.value, '$.created'), 'author', json_extract(reply.value, '$.author'), 'text', substr(COALESCE(json_extract(reply.value, '$.text'), ''), 1, 280))) FROM json_each(tickets.comments) AS reply WHERE COALESCE(json_extract(reply.value, '$.deleted'), 0) = 0 ORDER BY CAST(json_extract(reply.value, '$.created') AS INTEGER) DESC LIMIT 1), '[]') AS comments")->get()
+            ? $queueQuery->select(['id', 'identifier', 'summary', 'status', 'priority', 'priority_review', 'assignee', 'reporter', 'source_updated_at', 'synced_at', 'version', 'activities'])->selectRaw(Ticket::standupSignalSql().' as standup_signal')->selectRaw("COALESCE((SELECT json_array(json_object('created', json_extract(reply.value, '$.created'), 'author', json_extract(reply.value, '$.author'), 'text', substr(COALESCE(json_extract(reply.value, '$.text'), ''), 1, 280))) FROM json_each(tickets.comments) AS reply WHERE COALESCE(json_extract(reply.value, '$.deleted'), 0) = 0 ORDER BY CAST(json_extract(reply.value, '$.created') AS INTEGER) DESC LIMIT 1), '[]') AS comments")->get()
             : $queueQuery?->paginate($this->section === 'dashboard' ? 8 : 20);
         $standupNarrowed = $this->filters || collect(['status', 'priority', 'actorFilter', 'assigneeFilter', 'reporterFilter', 'typeFilter', 'areaFilter', 'tagFilter'])->contains(fn ($property) => $this->$property !== '');
         $visibleItems = $meetingData ? $meetingData['items'] : collect();
@@ -4462,7 +4462,7 @@ class Desk extends Component
         $standupDeferred = collect(Workspace::preference('standup_deferred', []));
         $hiddenStandupIds = $this->standupDay === now()->timezone('Africa/Kigali')->toDateString() ? $standupDeferred->filter(fn ($row) => ($row['until'] ?? '') > $this->standupDay)->keys() : collect();
         $standupDueIds = $standupDeferred->filter(fn ($row) => $reminderWeekday && ! empty($row['remind_at']) && Carbon::parse($row['remind_at'])->lte(now()))->keys();
-        $standupDue = $standupDueIds->isEmpty() ? collect() : Ticket::whereIn('id', $standupDueIds)->where('resolved', false)->where(fn ($q) => $q->whereNull('status')->orWhereNotIn('status', ['Done', 'Duplicate', 'No Implementation']))->get(['id', 'identifier', 'summary']);
+        $standupDue = $standupDueIds->isEmpty() ? collect() : Ticket::whereIn('id', $standupDueIds)->standupOwned()->get(['id', 'identifier', 'summary']);
         foreach ($standupDue as $ticket) {
             $notificationKeys[] = 'standup:'.$ticket->id.':'.$standupDeferred[$ticket->id]['remind_at'];
         }
@@ -4632,7 +4632,7 @@ class Desk extends Component
             'emailCounts' => $emailCounts, 'reminderViewCounts' => $reminderViewCounts,
             'pendingReminders' => $pendingReminders, 'unreadReminderIds' => $unreadReminderIds, 'notificationKeys' => $notificationKeys,
             'standupItems' => $standupItems, 'standupCounts' => $standupCounts, 'standupShortcuts' => $standupShortcuts, 'standupNarrowed' => $standupNarrowed || $this->search !== '', 'standupHiddenTopics' => $meetingData ? $meetingData['items']->where('audience', $this->standupGroup)->count() - $standupItems->count() : 0,
-            'standupExtraOptions' => $this->queue === 'standup' ? Ticket::where('resolved', false)->where(fn ($q) => $q->whereNull('status')->orWhereNotIn('status', ['Done', 'Duplicate', 'No Implementation']))->whereNotIn('id', $hiddenStandupIds)->orderBy('identifier')->get(['id', 'identifier', 'summary', 'assignee'])->filter($standupMatches)->values() : collect(),
+            'standupExtraOptions' => $this->queue === 'standup' ? Ticket::standupOwned()->whereNotIn('id', $hiddenStandupIds)->orderBy('identifier')->get(['id', 'identifier', 'summary', 'assignee'])->filter($standupMatches)->values() : collect(),
             'meetingData' => $meetingData,
             'standupOwners' => $this->queue === 'standup' ? ($this->standupGroup === 'developers' ? collect(array_column(Standups::DEVELOPERS, 0)) : Ticket::whereNotNull('assignee')->whereNotIn('assignee->id', array_keys(Standups::DEVELOPERS))->selectRaw("DISTINCT COALESCE(NULLIF(TRIM(json_extract(assignee,'$.fullName')),''),NULLIF(TRIM(json_extract(assignee,'$.login')),'')) AS name")->pluck('name')->merge($standupItems->pluck('owner')))->push($this->standupOwner)->filter()->unique()->sort()->values() : collect(),
             'standupDue' => $standupDue, 'hiddenStandup' => $hiddenStandup,

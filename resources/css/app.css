@@ -998,9 +998,21 @@ blockquote { margin:16px 0; padding-left:16px; border-left:2px solid var(--line)
 .standup-person-tickets { padding:0 16px; }
 .standup-ticket { display:grid; gap:8px; padding:16px 0; background:var(--surface); }
 .standup-ticket+.standup-ticket { border-top:1px solid var(--line); }
-.standup-ticket-heading { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
-.standup-ticket-heading .ticket-open strong { display:block; }
-.standup-question { margin:0; line-height:1.6; color:var(--ink); }
+.standup-card-heading { display:flex; align-items:flex-start; justify-content:space-between; flex-wrap:wrap; gap:12px 16px; }
+.standup-card-heading .standup-ticket-identity { display:grid; gap:6px; }
+.standup-card-heading .ticket-open { text-align:left; font-size:1rem; line-height:1.4; font-weight:650; }
+.standup-status { display:grid; justify-items:start; gap:6px; }
+.standup-status>span:first-child { color:var(--muted); font-size:.75rem; }
+.standup-status .badge { font-size:.8125rem; padding:6px 10px; }
+.standup-ticket-facts { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px 16px; padding:12px; margin:12px 0; border:1px solid var(--line); border-radius:8px; }
+.standup-ticket-facts dt { font-size:.75rem; color:var(--muted); margin-bottom:4px; }
+.standup-ticket-facts dd { margin:0; font-size:.875rem; font-weight:500; overflow-wrap:anywhere; }
+.standup-meeting-meta,.standup-source-meta { display:flex; align-items:center; flex-wrap:wrap; gap:6px 16px; color:var(--muted); font-size:.75rem; }
+.standup-source-meta { margin:12px 0 0; }
+.standup-rationale { font-size:.875rem; color:var(--muted); margin:8px 0; }
+.standup-rationale>summary { cursor:pointer; }
+.standup-rationale>.helper { margin:8px 0 0; }
+.standup-question { margin:12px 0; padding:12px 16px; border-left:3px solid var(--green); border-radius:6px; background:var(--surface-soft); line-height:1.6; color:var(--ink); }
 .standup-ticket .standup-attention { margin:0; font-weight:400; }
 .standup-last-reply { margin:0; min-width:0; font-size:.875rem; color:var(--muted); }
 .standup-last-reply>summary { cursor:pointer; padding:4px 0; overflow-wrap:anywhere; }
@@ -1019,7 +1031,8 @@ blockquote { margin:16px 0; padding-left:16px; border-left:2px solid var(--line)
     .standup-person-heading { padding:12px; gap:8px; }
     .standup-person-tickets { padding:0 12px; }
     .standup-person-heading>.badge { font-size:.75rem; }
-    .standup-ticket-heading>.priority { font-size:.8rem; }
+    .standup-status { flex-basis:100%; }
+    .standup-ticket-facts { grid-template-columns:repeat(2,minmax(0,1fr)); }
     .standup-group-guide { display:grid; grid-template-columns:minmax(0,1fr) auto; }
     .standup-group-guide>.helper { grid-column:1 / -1; grid-row:2; }
     .standup-group-guide>.badge { grid-column:2; grid-row:1; }
@@ -1400,7 +1413,6 @@ form[wire\:submit="savePastedReport"] + .investigation-feedback { margin-top:24p
 .meeting-share-controls { grid-template-columns: 1fr 1fr; align-items: end; }
 .meeting-topics { display: grid; gap: 16px; margin: 16px 0 24px; }
 .meeting-topic, .meeting-editor { padding: 16px; border: 1px solid #c8d4cc; border-radius: 8px; min-width: 0; overflow-wrap: anywhere; }
-.meeting-topic .section-heading { gap: 16px; align-items: start; }
 .meeting-decision { padding: 12px 16px; border-left: 3px solid #547467; background: #f4f7f5; margin: 12px 0; }
 .meeting-change { padding: 8px 12px; color: #763c0b; background: #fff5df; border-left: 3px solid #a5630b; font-size: .875rem; margin-top: 12px; }
 .meeting-ai { padding: 16px 0; border-top: 1px solid #c8d4cc; }
@@ -1425,7 +1437,6 @@ form[wire\:submit="savePastedReport"] + .investigation-feedback { margin-top:24p
 .meeting-developer .meeting-topic+.meeting-topic { border-top:1px solid var(--line); }
 .meeting-topic { background:var(--surface); }
 .meeting-topic .badge { flex:none; }
-.meeting-topic>.section-heading>div { display:flex; gap:8px; flex-wrap:wrap; }
 .meeting-editor { margin-top:16px; display:grid; gap:16px; background:var(--surface); }
 .meeting-editor .section-heading { margin:0; }
 .meeting-check-date { max-width:200px; }

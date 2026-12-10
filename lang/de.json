@@ -1434,6 +1434,7 @@
     "Start new working notes": "Neue Arbeitsnotizen beginnen",
     "Starting the app with its normal start command also starts the paired companion. Browser and desktop capabilities must be verified in a run; they are not inherited from this chat.": "Der normale App-Start startet auch den gekoppelten Begleitprozess. Browser- und Desktop-Funktionen müssen im Lauf geprüft werden. Sie werden nicht aus diesem Chat übernommen.",
     "State": "Status",
+    "Ticket status": "Ticketstatus",
     "Status": "Status",
     "Stop run": "Lauf stoppen",
     "Stored key is never displayed": "Der gespeicherte Schlüssel wird niemals angezeigt",
